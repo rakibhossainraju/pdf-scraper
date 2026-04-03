@@ -24,15 +24,16 @@ function waitForEnter(prompt: string): Promise<void> {
   });
 }
 
+function sanitizeFilename(name: string): string {
+  return name.replace(/[/\\?%*:|"<>]/g, "-").trim();
+}
+
 async function main() {
   if (!fs.existsSync(OUTPUT_DIR)) {
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
   }
 
   // 1.3: Configure browser launch options
-  // Use real Chrome to bypass Cloudflare bot detection.
-  // A dedicated profile dir avoids locking conflicts with your running Chrome
-  // and persists your login session across runs.
   const chromeExecutable =
     process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
   const userDataDir =
@@ -42,6 +43,7 @@ async function main() {
     headless: false,
     executablePath: chromeExecutable,
     userDataDir: userDataDir,
+    protocolTimeout: 120000, // Increase timeout to 2 minutes
     args: [
       "--no-sandbox",
       "--disable-setuid-sandbox",
@@ -74,8 +76,7 @@ async function main() {
         document.querySelector(".user-profile") !== null ||
         document.querySelector('[aria-label="Account"]') !== null ||
         document.querySelector("img[alt*=profile i]") !== null ||
-        // Fall back: if menu items are visible, we're likely in an authenticated state
-        document.querySelector('li[role="menuitem"]') !== null
+        document.querySelector('div[role="menuitem"][aria-expanded]') !== null
       );
     });
 
@@ -87,90 +88,190 @@ async function main() {
       console.log("Login verified. Starting scrape...");
     }
 
-    // 3.1: Collect all menu items
-    console.log("Collecting menu items...");
-    await page.waitForSelector('li[role="menuitem"]', { timeout: 30000 });
-    const initialCount = await page.$$eval(
-      'li[role="menuitem"]',
-      (els) => els.length
-    );
-    console.log(`Found ${initialCount} menu items.`);
+    // 3.1: Get all chapters
+    console.log("Identifying chapters...");
+    const chapters = await page.evaluate(() => {
+      const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+      return chapterEls.map((el, index) => {
+        const num = el.querySelector('i')?.innerText || "";
+        const name = el.querySelector('strong')?.innerText || el.innerText;
+        return {
+          index,
+          title: `${num} ${name}`.trim(),
+          isExpanded: el.getAttribute('aria-expanded') === 'true'
+        };
+      });
+    });
 
-    // 3.2: Loop through each menu item sequentially
-    for (let i = 0; i < initialCount; i++) {
-      console.log(`\nProcessing item ${i + 1}/${initialCount}...`);
+    console.log(`Found ${chapters.length} chapters.`);
 
-      // Re-query each iteration to avoid stale element handles
-      const menuItems = await page.$$('li[role="menuitem"]');
-      if (i >= menuItems.length) {
-        console.log("Menu item index out of range, stopping.");
-        break;
+    // 3.2: Iterate through chapters
+    for (let i = 0; i < chapters.length; i++) {
+      const chapter = chapters[i];
+      const chapterFolderName = sanitizeFilename(chapter.title);
+      const chapterPath = path.join(OUTPUT_DIR, chapterFolderName);
+
+      if (!fs.existsSync(chapterPath)) {
+        fs.mkdirSync(chapterPath, { recursive: true });
       }
 
-      await menuItems[i].click();
+      console.log(`\n--- Chapter ${i + 1}/${chapters.length}: ${chapter.title} ---`);
 
-      // 3.3: Wait for article content to load and images to be fully loaded
-      await page.waitForSelector("article", { timeout: 30000 });
-      
-      // Wait for images to load
-      await page.evaluate(async () => {
-        const images = Array.from(document.querySelectorAll("img"));
-        await Promise.all(
-          images.map((img) => {
-            if (img.complete) return Promise.resolve();
-            return new Promise((resolve) => {
-              img.addEventListener("load", resolve);
-              img.addEventListener("error", resolve);
+      // Click chapter to expand if needed
+      const chapterHandles = await page.$$('div[role="menuitem"][aria-expanded]');
+      const chapterHandle = chapterHandles[i];
+      if (chapterHandle) {
+        const isExpanded = await page.evaluate(el => el.getAttribute('aria-expanded') === 'true', chapterHandle);
+        if (!isExpanded) {
+          await page.evaluate(el => el.scrollIntoView({ block: 'center' }), chapterHandle);
+          await chapterHandle.click().catch(e => console.log(`      Error clicking chapter: ${e.message}`));
+          await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+      }
+
+      // Get articles for this chapter
+      const articles = await page.evaluate((chapterIndex) => {
+        const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+        const chapterEl = chapterEls[chapterIndex];
+        
+        let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
+        if (!menuUl) {
+           let next = chapterEl?.parentElement?.nextElementSibling;
+           while (next && next.tagName !== 'UL') next = next.nextElementSibling;
+           if (next?.getAttribute('role') === 'menu') menuUl = next;
+        }
+
+        if (!menuUl) return [];
+
+        const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
+        return articleEls.map((el, artIndex) => ({
+          artIndex,
+          title: el.innerText.trim()
+        }));
+      }, i);
+
+      console.log(`Found ${articles.length} articles in this chapter.`);
+
+      for (let j = 0; j < articles.length; j++) {
+        const articleInfo = articles[j];
+        console.log(`  Processing article ${j + 1}/${articles.length}: ${articleInfo.title}...`);
+
+        const oldUrl = page.url();
+
+        // Click the article
+        await page.evaluate((chapterIndex, artIndex) => {
+          const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+          const chapterEl = chapterEls[chapterIndex];
+          let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
+          if (!menuUl) {
+             let next = chapterEl?.parentElement?.nextElementSibling;
+             while (next && next.tagName !== 'UL') next = next.nextElementSibling;
+             if (next?.getAttribute('role') === 'menu') menuUl = next;
+          }
+          
+          if (menuUl) {
+            const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
+            const artEl = articleEls[artIndex] as HTMLElement;
+            if (artEl) {
+              artEl.scrollIntoView({ block: 'center' });
+              artEl.click();
+            }
+          }
+        }, i, j);
+
+        // 3.3: Wait for navigation or content update
+        try {
+            await page.waitForFunction((old) => window.location.href !== old, { timeout: 5000 }, oldUrl);
+        } catch (e) {}
+
+        await page.waitForSelector("article", { timeout: 30000 }).catch(() => null);
+
+        // --- NEW REFINEMENTS START ---
+        
+        // 1. Select JavaScript Tabs
+        await page.evaluate(() => {
+          const jsTabs = Array.from(document.querySelectorAll(".ant-tabs div.ant-tabs-tab[data-node-key='1']"));
+          jsTabs.forEach(tab => (tab as HTMLElement).click());
+        });
+
+        // 2. Full page scroll for lazy loading
+        await page.evaluate(async () => {
+          await new Promise<void>((resolve) => {
+            let totalHeight = 0;
+            const distance = 400;
+            const timer = setInterval(() => {
+              const scrollHeight = document.body.scrollHeight;
+              window.scrollBy(0, distance);
+              totalHeight += distance;
+
+              if (totalHeight >= scrollHeight) {
+                clearInterval(timer);
+                window.scrollTo(0, 0);
+                resolve();
+              }
+            }, 100);
+          });
+        });
+
+        // --- NEW REFINEMENTS END ---
+        
+        // Wait for images to load
+        try {
+            await page.evaluate(async () => {
+              const images = Array.from(document.querySelectorAll("img"));
+              await Promise.all(
+                images.map((img) => {
+                  if (img.complete) return Promise.resolve();
+                  return new Promise((resolve) => {
+                    img.addEventListener("load", resolve);
+                    img.addEventListener("error", resolve);
+                    setTimeout(resolve, 8000);
+                  });
+                })
+              );
             });
-          })
-        );
-      });
+        } catch (e) {
+            console.log("    Warning: Error waiting for images, proceeding anyway.");
+        }
 
-      // Additional small delay for any lazy-loading or rendering
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+        await new Promise((resolve) => setTimeout(resolve, 3000));
 
-      // 4.1: Isolate the article by hiding all other elements
-      await page.evaluate(() => {
-        const existing = document.getElementById("__pdf-isolation-style__");
-        if (existing) existing.remove();
-        const style = document.createElement("style");
-        style.id = "__pdf-isolation-style__";
-        style.textContent = `
-          body * { visibility: hidden !important; }
-          article, article * { visibility: visible !important; }
-          article { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; }
-          article > :last-child { display: none !important; }
-        `;
-        document.head.appendChild(style);
-      });
+        // 4.1: Isolate the article
+        await page.evaluate(() => {
+          const existing = document.getElementById("__pdf-isolation-style__");
+          if (existing) existing.remove();
+          const style = document.createElement("style");
+          style.id = "__pdf-isolation-style__";
+          style.textContent = `
+            body * { visibility: hidden !important; }
+            article, article * { visibility: visible !important; }
+            article { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; }
+            article > :last-child { display: none !important; }
+            [class*="style_tryBanner"] { display: none !important; }
+          `;
+          document.head.appendChild(style);
+        });
 
-      // 4.2: Derive filename from last URL segment
-      const currentUrl = page.url();
-      const urlSegments = currentUrl.split("/").filter(Boolean);
-      const lastSegment =
-        urlSegments[urlSegments.length - 1] || `article-${i + 1}`;
-      const filename = `${lastSegment}.pdf`;
-      const outputPath = path.join(OUTPUT_DIR, filename);
+        const filename = sanitizeFilename(articleInfo.title) + ".pdf";
+        const outputPath = path.join(chapterPath, filename);
 
-      // 4.3: Export as PDF
-      await page.pdf({
-        path: outputPath,
-        format: "A4",
-        printBackground: true,
-        margin: { top: "20px", right: "20px", bottom: "20px", left: "20px" },
-      });
-      console.log(`Saved: ${outputPath}`);
+        await page.pdf({
+          path: outputPath,
+          format: "A4",
+          printBackground: true,
+          margin: { top: "20px", right: "20px", bottom: "20px", left: "20px" },
+        });
+        console.log(`    Saved: ${outputPath}`);
 
-      // 4.4: Restore page state
-      await page.evaluate(() => {
-        const style = document.getElementById("__pdf-isolation-style__");
-        if (style) style.remove();
-      });
+        await page.evaluate(() => {
+          const style = document.getElementById("__pdf-isolation-style__");
+          if (style) style.remove();
+        }).catch(() => null);
+      }
     }
 
-    console.log("\nAll menu items processed!");
+    console.log("\nAll chapters and articles processed!");
   } finally {
-    // 5.1: Ensure browser closes properly
     await browser.close();
     console.log("Browser closed.");
   }
