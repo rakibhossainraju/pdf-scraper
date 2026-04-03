@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(openspec list:*)",
+      "Bash(openspec status:*)",
+      "Bash(openspec instructions:*)",
+      "Bash(bun add:*)",
+      "Bash(bun --print \"require\\('./index.ts'\\)\")",
+      "Bash(bun build:*)",
+      "Bash(echo \"Exit: $?\")",
+      "Bash(bun run:*)",
+      "Bash(bunx tsc:*)",
+      "mcp__chrome-devtools__list_pages",
+      "mcp__chrome-devtools__navigate_page",
+      "mcp__chrome-devtools__take_screenshot",
+      "mcp__chrome-devtools__take_snapshot",
+      "mcp__chrome-devtools__click",
+      "mcp__chrome-devtools__select_page",
+      "mcp__chrome-devtools__evaluate_script",
+      "Bash(curl -s http://localhost:9222/json/version)",
+      "Bash(curl -s http://localhost:9229/json/version)",
+      "Bash(curl -s http://localhost:9230/json/version)",
+      "Bash(netstat -tlnp)",
+      "Bash(curl -s http://localhost:9222/json)",
+      "Read(//home/light-yagami/.claude/**)",
+      "Read(//home/light-yagami/.config/claude/**)"
+    ]
+  }
+}
