@@ -1,6 +1,6 @@
 import { Page } from "puppeteer";
 import * as path from "path";
-import { OUTPUT_DIR, TARGET_URLS } from "../config/constants";
+import { OUTPUT_DIR, TARGET_URLS, TIMEOUTS, DELAYS } from "../config/constants";
 import { ensureDirectoryExists, sanitizeFilename, fileExists } from "../utils/fs";
 import { waitForEnter } from "../utils/cli";
 import { PageHelper } from "../core/PageHelper";
@@ -21,14 +21,14 @@ export class ScraperService {
       console.log(`Processing Book ${i + 1}/${TARGET_URLS.length}: ${url}`);
       console.log(`============================================================`);
 
-      await this.page.goto(url, { waitUntil: "networkidle2", timeout: 60000 });
+      await this.page.goto(url, { waitUntil: "networkidle2", timeout: TIMEOUTS.GOTO });
 
       if (i === 0) {
         console.log("\n--- Manual Login Required ---");
         console.log("Please log in to your account in the browser window.");
         await waitForEnter("Press ENTER here once you are logged in and the page has loaded...\n> ");
       } else {
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        await new Promise(resolve => setTimeout(resolve, DELAYS.INITIAL));
       }
 
       await this.processBook();
@@ -36,7 +36,7 @@ export class ScraperService {
   }
 
   private async processBook(): Promise<void> {
-    await this.page.waitForSelector('.ant-layout-sider-children h2', { timeout: 30000 }).catch(() => null);
+    await this.page.waitForSelector('.ant-layout-sider-children h2', { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
 
     const bookTitle = await this.page.evaluate(() => {
       const h2 = document.querySelector<HTMLHeadingElement>('.ant-layout-sider-children h2');
@@ -106,7 +106,7 @@ export class ScraperService {
         if (!isExpanded) {
           await this.page.evaluate(el => el.scrollIntoView({ block: 'center' }), chapterHandle);
           await chapterHandle.click().catch(() => null);
-          await new Promise(resolve => setTimeout(resolve, 2000));
+          await new Promise(resolve => setTimeout(resolve, DELAYS.CHAPTER_CLICK));
         }
       }
 
@@ -193,7 +193,7 @@ export class ScraperService {
 
     const oldUrl = this.page.url();
 
-    await new Promise(resolve => setTimeout(resolve, 1000)); // Delay for stability
+    await new Promise(resolve => setTimeout(resolve, DELAYS.STABILITY)); // Delay for stability
 
     try {
         await this.page.evaluate((cIdx, aIdx, sidebarType) => {
@@ -225,18 +225,18 @@ export class ScraperService {
         }, chapterIndex, artIndex, type);
 
         try {
-            await this.page.waitForFunction((old) => window.location.href !== old, { timeout: 10000 }, oldUrl);
+            await this.page.waitForFunction((old) => window.location.href !== old, { timeout: TIMEOUTS.URL_CHANGE }, oldUrl);
         } catch (e) {
             // Might already be on the correct page or it's slow
         }
 
-        await this.page.waitForSelector("article", { timeout: 30000 }).catch(() => null);
+        await this.page.waitForSelector("article", { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
 
         await this.pageHelper.selectJavaScriptTabs();
         await this.pageHelper.fullPageScroll();
         await this.pageHelper.waitForImages();
 
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+        await new Promise((resolve) => setTimeout(resolve, DELAYS.PDF_PREPARATION));
 
         await this.pageHelper.applyIsolationStyle();
         await this.pageHelper.generatePdf(outputPath);

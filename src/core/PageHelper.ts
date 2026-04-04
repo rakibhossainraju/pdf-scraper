@@ -1,5 +1,5 @@
 import { Page } from "puppeteer";
-import { ISOLATION_CSS } from "../config/constants";
+import { ISOLATION_CSS, LAYOUT, TIMEOUTS, DELAYS } from "../config/constants";
 
 export class PageHelper {
   constructor(private page: Page) {}
@@ -13,22 +13,21 @@ export class PageHelper {
 
   async fullPageScroll(): Promise<void> {
     try {
-      await this.page.evaluate(async () => {
+      await this.page.evaluate(async (distance, interval, safetyCap) => {
         await new Promise<void>((resolve) => {
           let totalHeight = 0;
-          const distance = 400;
           const timer = setInterval(() => {
             const scrollHeight = document.body.scrollHeight;
             window.scrollBy(0, distance);
             totalHeight += distance;
-            if (totalHeight >= scrollHeight || totalHeight > 50000) { // Safety cap
+            if (totalHeight >= scrollHeight || totalHeight > safetyCap) {
               clearInterval(timer);
               window.scrollTo(0, 0);
               resolve();
             }
-          }, 150);
+          }, interval);
         });
-      });
+      }, LAYOUT.SCROLL_DISTANCE, DELAYS.SCROLL_INTERVAL, LAYOUT.SCROLL_SAFETY_CAP);
     } catch (e) {
       console.warn("Full page scroll interrupted or failed:", e);
     }
@@ -36,7 +35,7 @@ export class PageHelper {
 
   async waitForImages(): Promise<void> {
     try {
-      await this.page.evaluate(async () => {
+      await this.page.evaluate(async (timeout) => {
         const images = Array.from(document.querySelectorAll("img"));
         await Promise.all(
           images.map((img) => {
@@ -44,18 +43,16 @@ export class PageHelper {
             return new Promise((resolve) => {
               img.addEventListener("load", resolve);
               img.addEventListener("error", resolve);
-              setTimeout(resolve, 5000);
+              setTimeout(resolve, timeout);
             });
           })
         );
-      });
-    } catch (e) {
-      console.warn("Error waiting for images:", e);
-    }
+      }, TIMEOUTS.IMAGE_LOAD);
+    } catch (e) {}
   }
 
   async applyIsolationStyle(): Promise<void> {
-    await this.page.evaluate((css) => {
+    await this.page.evaluate((css, articleWidth) => {
       const existing = document.getElementById("__pdf-isolation-style__");
       if (existing) existing.remove();
       const style = document.createElement("style");
@@ -65,14 +62,14 @@ export class PageHelper {
       
       const article = document.querySelector('article');
       if (article) {
-        article.style.width = '1000px';
-        article.style.minWidth = '1000px';
+        article.style.width = `${articleWidth}px`;
+        article.style.minWidth = `${articleWidth}px`;
         article.style.position = 'absolute';
         article.style.left = '0';
         article.style.top = '0';
         article.style.overflow = 'visible';
       }
-    }, ISOLATION_CSS);
+    }, ISOLATION_CSS, LAYOUT.ARTICLE_WIDTH);
   }
 
   async removeIsolationStyle(): Promise<void> {
@@ -92,13 +89,17 @@ export class PageHelper {
   }
 
   async generatePdf(outputPath: string): Promise<void> {
-    const spacingX = '80px';
-    const spacingY = '40px';
+    const totalWidth = LAYOUT.ARTICLE_WIDTH + (LAYOUT.PDF_MARGIN_X * 2);
     await this.page.pdf({
       path: outputPath,
-      width: "1040px", // 1000px article + 20px margin * 2
+      width: `${totalWidth}px`,
       printBackground: true,
-      margin: { top: spacingY, right: spacingX, bottom: spacingY, left: spacingX },
+      margin: { 
+        top: `${LAYOUT.PDF_MARGIN_Y}px`, 
+        right: `${LAYOUT.PDF_MARGIN_X}px`, 
+        bottom: `${LAYOUT.PDF_MARGIN_Y}px`, 
+        left: `${LAYOUT.PDF_MARGIN_X}px` 
+      },
     });
   }
 }

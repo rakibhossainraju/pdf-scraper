@@ -29,7 +29,33 @@ export const BROWSER_OPTIONS = {
   ],
 };
 
-export const VIEWPORT_OPTIONS = { width: 1900, height: 1441 };
+export const VIEWPORT_OPTIONS = { width: 1800, height: 1440 };
+
+// Timeouts and Delays
+export const TIMEOUTS = {
+  GOTO: 60000,
+  SELECTOR: 30000,
+  URL_CHANGE: 10000,
+  IMAGE_LOAD: 10000,
+  PROTOCOL: 300000,
+};
+
+export const DELAYS = {
+  INITIAL: 3000,
+  CHAPTER_CLICK: 2000,
+  STABILITY: 1000,
+  PDF_PREPARATION: 3000,
+  SCROLL_INTERVAL: 150,
+};
+
+// Layout and PDF Settings
+export const LAYOUT = {
+  ARTICLE_WIDTH: 1000,
+  PDF_MARGIN_X: 80,
+  PDF_MARGIN_Y: 40,
+  SCROLL_DISTANCE: 400,
+  SCROLL_SAFETY_CAP: 50000,
+};
 
 export const ISOLATION_CSS = `
   body * { visibility: hidden !important; }
@@ -38,10 +64,12 @@ export const ISOLATION_CSS = `
     position: absolute !important; 
     top: 0 !important; 
     left: 0 !important; 
-    width: 100% !important; 
+    width: ${LAYOUT.ARTICLE_WIDTH}px !important; 
     display: block !important;
     background: white !important;
   }
-  article > :last-child { display: none !important; }
-  [class*="style_tryBanner"] { display: none !important; }
+  [class*="style_tryBanner"],
+  [class*="style_markCompleteWrap"] { 
+    display: none !important;
+  }
 `;
