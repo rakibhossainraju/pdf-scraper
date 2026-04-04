@@ -6,15 +6,19 @@
   "types": "module",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "bun run ./src/index.ts"
+    "scrape": "bun run ./src/index.ts",
+    "merge": "bun run ./src/scripts/merge.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdf-parse": "1.1.1",
     "puppeteer": "^24.40.0",
     "puppeteer-core": "^24.40.0",
     "puppeteer-extra": "^3.3.6",
-    "puppeteer-extra-plugin-stealth": "^2.11.2"
+    "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "sharp": "^0.34.5"
   }
 }
