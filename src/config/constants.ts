@@ -34,7 +34,14 @@ export const VIEWPORT_OPTIONS = { width: 1900, height: 1441 };
 export const ISOLATION_CSS = `
   body * { visibility: hidden !important; }
   article, article * { visibility: visible !important; }
-  article { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; }
+  article { 
+    position: absolute !important; 
+    top: 0 !important; 
+    left: 0 !important; 
+    width: 100% !important; 
+    display: block !important;
+    background: white !important;
+  }
   article > :last-child { display: none !important; }
   [class*="style_tryBanner"] { display: none !important; }
 `;

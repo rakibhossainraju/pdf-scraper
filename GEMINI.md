@@ -15,7 +15,13 @@ The project is a specialized web scraper built with Puppeteer (Stealth) and Bun/
 - **Features**:
   - Handles **7 different books** sequentially.
   - **Login Persistence**: Uses a local Chrome profile (`.chrome-profile`) to maintain authentication.
-  - **Dual Sidebar Support**: Robustly handles both "Flat" (e.g., System Design) and "Nested" (e.g., Coding Patterns) sidebar structures.
+  - **Robust Ordering System**:
+    - **Books**: Stored in folders named after the book title (e.g., `Tech Resume`).
+    - **Chapters**: Prefixed with `01 - `, `02 - `, etc. within the book folder.
+    - **Articles**: 
+      - In **nested** courses: Prefixed with `01 - ` within their chapter folder.
+      - In **flat** courses: Prefixed with `01 - ` and stored directly in the book folder (no `Contents` subfolder).
+  - **Improved Title Extraction**: Robustly handles both "Flat" and "Nested" sidebars, cleaning up potential duplicate numbering in titles.
   - **UI Refinement**: Injects CSS to hide the "Mark as Complete" button and the "Try it yourself" banner.
   - **Content Selection**: Automatically clicks the **JavaScript tab** in code implementation blocks.
   - **Lazy Loading**: Performs a full-page gradual scroll to trigger image loading before export.

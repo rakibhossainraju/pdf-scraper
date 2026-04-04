@@ -65,7 +65,7 @@ export class ScraperService {
 
   private async processNestedSidebar(bookPath: string): Promise<void> {
     const chapters = await this.page.evaluate(() => {
-      const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+      const chapterEls = Array.from(document.querySelectorAll<HTMLDivElement>('div[role="menuitem"][aria-expanded]'));
       return chapterEls.map((el, index) => {
         const num = el.querySelector('i')?.innerText || el.querySelector('span')?.innerText || "";
         const name = el.querySelector('strong')?.innerText || el.innerText;
@@ -111,7 +111,7 @@ export class ScraperService {
       }
 
       const articles = await this.page.evaluate((chapterIndex) => {
-        const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+        const chapterEls = Array.from(document.querySelectorAll<HTMLDivElement>('div[role="menuitem"][aria-expanded]'));
         const chapterEl = chapterEls[chapterIndex];
         let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
         if (!menuUl) {
@@ -120,7 +120,7 @@ export class ScraperService {
            if (next?.getAttribute('role') === 'menu') menuUl = next;
         }
         if (!menuUl) return [];
-        const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
+        const articleEls = Array.from(menuUl.querySelectorAll<HTMLLIElement>('li[role="menuitem"]'));
         return articleEls.map((el, artIndex) => {
           const num = el.querySelector('i')?.innerText.trim() || "";
           const name = el.querySelector('strong')?.innerText.trim() || el.innerText.trim();
@@ -144,7 +144,7 @@ export class ScraperService {
 
   private async processFlatSidebar(bookPath: string): Promise<void> {
     const articles = await this.page.evaluate(() => {
-      const articleEls = Array.from(document.querySelectorAll('li[role="menuitem"]'));
+      const articleEls = Array.from(document.querySelectorAll<HTMLLIElement>('li[role="menuitem"]'));
       return articleEls.map((el, artIndex) => {
         const num = el.querySelector('i')?.innerText.trim() || "";
         const name = el.querySelector('strong')?.innerText.trim() || el.innerText.trim();
@@ -184,49 +184,66 @@ export class ScraperService {
     }
 
     console.log(`  Processing article ${artIndex + 1}: ${articleInfo.title}...`);
+    
+    // Check if page is closed
+    if (this.page.isClosed()) {
+        console.error("  Error: Page is closed. Aborting article.");
+        return;
+    }
+
     const oldUrl = this.page.url();
 
-    await this.page.evaluate((cIdx, aIdx, sidebarType) => {
-      let artEl: HTMLElement | null = null;
-      if (sidebarType === "nested") {
-        const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
-        const chapterEl = chapterEls[cIdx];
-        let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
-        if (!menuUl) {
-           let next = chapterEl?.parentElement?.nextElementSibling;
-           while (next && next.tagName !== 'UL') next = next.nextElementSibling;
-           if (next?.getAttribute('role') === 'menu') menuUl = next;
-        }
-        if (menuUl) {
-          const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
-          artEl = articleEls[aIdx] as HTMLElement;
-        }
-      } else {
-        const articleEls = Array.from(document.querySelectorAll('li[role="menuitem"]'));
-        artEl = articleEls[aIdx] as HTMLElement;
-      }
-
-      if (artEl) {
-        artEl.scrollIntoView({ block: 'center' });
-        artEl.click();
-      }
-    }, chapterIndex, artIndex, type);
+    await new Promise(resolve => setTimeout(resolve, 1000)); // Delay for stability
 
     try {
-      await this.page.waitForFunction((old) => window.location.href !== old, { timeout: 8000 }, oldUrl);
-    } catch (e) {}
+        await this.page.evaluate((cIdx, aIdx, sidebarType) => {
+            let artEl: HTMLElement | null = null;
+            if (sidebarType === "nested") {
+                const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+                const chapterEl = chapterEls[cIdx];
+                let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
+                if (!menuUl) {
+                    let next = chapterEl?.parentElement?.nextElementSibling;
+                    while (next && next.tagName !== 'UL') next = next.nextElementSibling;
+                    if (next?.getAttribute('role') === 'menu') menuUl = next;
+                }
+                if (menuUl) {
+                    const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
+                    artEl = articleEls[aIdx] as HTMLElement;
+                }
+            } else {
+                const articleEls = Array.from(document.querySelectorAll('li[role="menuitem"]'));
+                artEl = articleEls[aIdx] as HTMLElement;
+            }
 
-    await this.page.waitForSelector("article", { timeout: 30000 }).catch(() => null);
+            if (artEl) {
+                artEl.scrollIntoView({ block: 'center' });
+                artEl.click();
+            } else {
+                throw new Error("Article element not found");
+            }
+        }, chapterIndex, artIndex, type);
 
-    await this.pageHelper.selectJavaScriptTabs();
-    await this.pageHelper.fullPageScroll();
-    await this.pageHelper.waitForImages();
+        try {
+            await this.page.waitForFunction((old) => window.location.href !== old, { timeout: 10000 }, oldUrl);
+        } catch (e) {
+            // Might already be on the correct page or it's slow
+        }
 
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+        await this.page.waitForSelector("article", { timeout: 30000 }).catch(() => null);
 
-    await this.pageHelper.applyIsolationStyle();
-    await this.pageHelper.generatePdf(outputPath);
-    console.log(`    Saved: ${outputPath}`);
-    await this.pageHelper.removeIsolationStyle();
+        await this.pageHelper.selectJavaScriptTabs();
+        await this.pageHelper.fullPageScroll();
+        await this.pageHelper.waitForImages();
+
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+
+        await this.pageHelper.applyIsolationStyle();
+        await this.pageHelper.generatePdf(outputPath);
+        console.log(`    Saved: ${outputPath}`);
+        await this.pageHelper.removeIsolationStyle();
+    } catch (error) {
+        console.error(`    Error processing article ${articleInfo.title}:`, error);
+    }
   }
 }

@@ -12,22 +12,26 @@ export class PageHelper {
   }
 
   async fullPageScroll(): Promise<void> {
-    await this.page.evaluate(async () => {
-      await new Promise<void>((resolve) => {
-        let totalHeight = 0;
-        const distance = 400;
-        const timer = setInterval(() => {
-          const scrollHeight = document.body.scrollHeight;
-          window.scrollBy(0, distance);
-          totalHeight += distance;
-          if (totalHeight >= scrollHeight) {
-            clearInterval(timer);
-            window.scrollTo(0, 0);
-            resolve();
-          }
-        }, 100);
+    try {
+      await this.page.evaluate(async () => {
+        await new Promise<void>((resolve) => {
+          let totalHeight = 0;
+          const distance = 400;
+          const timer = setInterval(() => {
+            const scrollHeight = document.body.scrollHeight;
+            window.scrollBy(0, distance);
+            totalHeight += distance;
+            if (totalHeight >= scrollHeight || totalHeight > 50000) { // Safety cap
+              clearInterval(timer);
+              window.scrollTo(0, 0);
+              resolve();
+            }
+          }, 150);
+        });
       });
-    });
+    } catch (e) {
+      console.warn("Full page scroll interrupted or failed:", e);
+    }
   }
 
   async waitForImages(): Promise<void> {
@@ -40,7 +44,7 @@ export class PageHelper {
             return new Promise((resolve) => {
               img.addEventListener("load", resolve);
               img.addEventListener("error", resolve);
-              setTimeout(resolve, 8000);
+              setTimeout(resolve, 5000);
             });
           })
         );
@@ -58,6 +62,16 @@ export class PageHelper {
       style.id = "__pdf-isolation-style__";
       style.textContent = css;
       document.head.appendChild(style);
+      
+      const article = document.querySelector('article');
+      if (article) {
+        article.style.width = '1000px';
+        article.style.minWidth = '1000px';
+        article.style.position = 'absolute';
+        article.style.left = '0';
+        article.style.top = '0';
+        article.style.overflow = 'visible';
+      }
     }, ISOLATION_CSS);
   }
 
@@ -65,15 +79,26 @@ export class PageHelper {
     await this.page.evaluate(() => {
       const style = document.getElementById("__pdf-isolation-style__");
       if (style) style.remove();
+      const article = document.querySelector('article');
+      if (article) {
+        article.style.width = '';
+        article.style.minWidth = '';
+        article.style.position = '';
+        article.style.left = '';
+        article.style.top = '';
+        article.style.overflow = '';
+      }
     }).catch(() => null);
   }
 
   async generatePdf(outputPath: string): Promise<void> {
+    const spacingX = '80px';
+    const spacingY = '40px';
     await this.page.pdf({
       path: outputPath,
-      format: "A4",
+      width: "1040px", // 1000px article + 20px margin * 2
       printBackground: true,
-      margin: { top: "20px", right: "20px", bottom: "20px", left: "20px" },
+      margin: { top: spacingY, right: spacingX, bottom: spacingY, left: spacingX },
     });
   }
 }
