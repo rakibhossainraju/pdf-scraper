@@ -5,8 +5,13 @@ This file serves as the memory and instruction set for the Gemini CLI agent to m
 ## 📋 Current Project State
 The project is a specialized web scraper built with Puppeteer (Stealth) and Bun/TypeScript to export ByteByteGo courses into organized PDFs.
 
-- **Main Script**: `index.ts`
+- **Main Script**: `src/index.ts`
 - **Output Directory**: `./pdfs/`
+- **Project Structure**:
+  - `src/config/`: Configuration constants and browser options.
+  - `src/utils/`: File system and CLI utility functions.
+  - `src/core/`: Browser and Page management logic.
+  - `src/services/`: Scraper orchestration and article processing.
 - **Features**:
   - Handles **7 different books** sequentially.
   - **Login Persistence**: Uses a local Chrome profile (`.chrome-profile`) to maintain authentication.

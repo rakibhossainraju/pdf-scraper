@@ -1,0 +1,195 @@
+import { Page } from "puppeteer";
+import * as path from "path";
+import { OUTPUT_DIR, TARGET_URLS } from "../config/constants";
+import { ensureDirectoryExists, sanitizeFilename, fileExists } from "../utils/fs";
+import { waitForEnter } from "../utils/cli";
+import { PageHelper } from "../core/PageHelper";
+
+export class ScraperService {
+  private pageHelper: PageHelper;
+
+  constructor(private page: Page) {
+    this.pageHelper = new PageHelper(page);
+  }
+
+  async run(): Promise<void> {
+    ensureDirectoryExists(OUTPUT_DIR);
+
+    for (let i = 0; i < TARGET_URLS.length; i++) {
+      const url = TARGET_URLS[i];
+      console.log(`\n============================================================`);
+      console.log(`Processing Book ${i + 1}/${TARGET_URLS.length}: ${url}`);
+      console.log(`============================================================`);
+
+      await this.page.goto(url, { waitUntil: "networkidle2", timeout: 60000 });
+
+      if (i === 0) {
+        console.log("\n--- Manual Login Required ---");
+        console.log("Please log in to your account in the browser window.");
+        await waitForEnter("Press ENTER here once you are logged in and the page has loaded...\n> ");
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+
+      await this.processBook();
+    }
+  }
+
+  private async processBook(): Promise<void> {
+    await this.page.waitForSelector('.ant-layout-sider-children h2', { timeout: 30000 }).catch(() => null);
+
+    const bookTitle = await this.page.evaluate(() => {
+      const h2 = document.querySelector<HTMLHeadingElement>('.ant-layout-sider-children h2');
+      return h2 ? h2.innerText.trim() : "Untitled Book";
+    });
+
+    const bookFolderName = sanitizeFilename(bookTitle);
+    const bookPath = path.join(OUTPUT_DIR, bookFolderName);
+    ensureDirectoryExists(bookPath);
+
+    console.log(`Book Title: ${bookTitle}`);
+
+    const sidebarType = await this.page.evaluate(() => {
+      const expandables = document.querySelectorAll('div[role="menuitem"][aria-expanded]');
+      return expandables.length > 0 ? "nested" : "flat";
+    });
+
+    console.log(`Sidebar type: ${sidebarType}`);
+
+    if (sidebarType === "nested") {
+      await this.processNestedSidebar(bookPath);
+    } else {
+      await this.processFlatSidebar(bookPath);
+    }
+  }
+
+  private async processNestedSidebar(bookPath: string): Promise<void> {
+    const chapters = await this.page.evaluate(() => {
+      const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+      return chapterEls.map((el, index) => {
+        const num = el.querySelector('i')?.innerText || "";
+        const name = el.querySelector('strong')?.innerText || el.innerText;
+        return {
+          index,
+          title: `${num} ${name}`.trim(),
+        };
+      });
+    });
+
+    console.log(`Found ${chapters.length} nested chapters.`);
+
+    for (let i = 0; i < chapters.length; i++) {
+      const chapter = chapters[i];
+      const chapterFolderName = sanitizeFilename(chapter.title);
+      const chapterPath = path.join(bookPath, chapterFolderName);
+      ensureDirectoryExists(chapterPath);
+
+      console.log(`\n--- Chapter ${i + 1}/${chapters.length}: ${chapter.title} ---`);
+
+      const chapterHandles = await this.page.$$('div[role="menuitem"][aria-expanded]');
+      const chapterHandle = chapterHandles[i];
+      if (chapterHandle) {
+        const isExpanded = await this.page.evaluate(el => el.getAttribute('aria-expanded') === 'true', chapterHandle);
+        if (!isExpanded) {
+          await this.page.evaluate(el => el.scrollIntoView({ block: 'center' }), chapterHandle);
+          await chapterHandle.click().catch(() => null);
+          await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+      }
+
+      const articles = await this.page.evaluate((chapterIndex) => {
+        const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+        const chapterEl = chapterEls[chapterIndex];
+        let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
+        if (!menuUl) {
+           let next = chapterEl?.parentElement?.nextElementSibling;
+           while (next && next.tagName !== 'UL') next = next.nextElementSibling;
+           if (next?.getAttribute('role') === 'menu') menuUl = next;
+        }
+        if (!menuUl) return [];
+        const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
+        return articleEls.map((el, artIndex) => ({
+          artIndex,
+          title: el.innerText.trim()
+        }));
+      }, i);
+
+      for (let j = 0; j < articles.length; j++) {
+        await this.processArticle(i, j, articles[j], chapterPath, "nested");
+      }
+    }
+  }
+
+  private async processFlatSidebar(bookPath: string): Promise<void> {
+    const articles = await this.page.evaluate(() => {
+      const articleEls = Array.from(document.querySelectorAll('li[role="menuitem"]'));
+      return articleEls.map((el, artIndex) => ({
+        artIndex,
+        title: el.innerText.trim()
+      }));
+    });
+
+    const chapterPath = path.join(bookPath, "Contents");
+    ensureDirectoryExists(chapterPath);
+
+    for (let j = 0; j < articles.length; j++) {
+      await this.processArticle(-1, j, articles[j], chapterPath, "flat");
+    }
+  }
+
+  private async processArticle(chapterIndex: number, artIndex: number, articleInfo: any, chapterPath: string, type: "nested" | "flat"): Promise<void> {
+    const filename = sanitizeFilename(articleInfo.title) + ".pdf";
+    const outputPath = path.join(chapterPath, filename);
+
+    if (fileExists(outputPath)) {
+      console.log(`  Skipping (exists): ${articleInfo.title}`);
+      return;
+    }
+
+    console.log(`  Processing article ${artIndex + 1}: ${articleInfo.title}...`);
+    const oldUrl = this.page.url();
+
+    await this.page.evaluate((cIdx, aIdx, sidebarType) => {
+      let artEl: HTMLElement | null = null;
+      if (sidebarType === "nested") {
+        const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
+        const chapterEl = chapterEls[cIdx];
+        let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
+        if (!menuUl) {
+           let next = chapterEl?.parentElement?.nextElementSibling;
+           while (next && next.tagName !== 'UL') next = next.nextElementSibling;
+           if (next?.getAttribute('role') === 'menu') menuUl = next;
+        }
+        if (menuUl) {
+          const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
+          artEl = articleEls[aIdx] as HTMLElement;
+        }
+      } else {
+        const articleEls = Array.from(document.querySelectorAll('li[role="menuitem"]'));
+        artEl = articleEls[aIdx] as HTMLElement;
+      }
+
+      if (artEl) {
+        artEl.scrollIntoView({ block: 'center' });
+        artEl.click();
+      }
+    }, chapterIndex, artIndex, type);
+
+    try {
+      await this.page.waitForFunction((old) => window.location.href !== old, { timeout: 8000 }, oldUrl);
+    } catch (e) {}
+
+    await this.page.waitForSelector("article", { timeout: 30000 }).catch(() => null);
+
+    await this.pageHelper.selectJavaScriptTabs();
+    await this.pageHelper.fullPageScroll();
+    await this.pageHelper.waitForImages();
+
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+
+    await this.pageHelper.applyIsolationStyle();
+    await this.pageHelper.generatePdf(outputPath);
+    console.log(`    Saved: ${outputPath}`);
+    await this.pageHelper.removeIsolationStyle();
+  }
+}
