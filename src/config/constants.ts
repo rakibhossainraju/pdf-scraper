@@ -1,4 +1,5 @@
 import * as path from "path";
+import process from "process";
 
 export const TARGET_URLS = [
   "https://bytebytego.com/courses/tech-resume/p0-c2-introduction",
@@ -28,7 +29,7 @@ export const BROWSER_OPTIONS = {
   ],
 };
 
-export const VIEWPORT_OPTIONS = { width: 1280, height: 900 };
+export const VIEWPORT_OPTIONS = { width: 1900, height: 1441 };
 
 export const ISOLATION_CSS = `
   body * { visibility: hidden !important; }

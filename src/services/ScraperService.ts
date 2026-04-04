@@ -67,11 +67,17 @@ export class ScraperService {
     const chapters = await this.page.evaluate(() => {
       const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
       return chapterEls.map((el, index) => {
-        const num = el.querySelector('i')?.innerText || "";
+        const num = el.querySelector('i')?.innerText || el.querySelector('span')?.innerText || "";
         const name = el.querySelector('strong')?.innerText || el.innerText;
+        
+        let fullTitle = `${num} ${name}`.trim();
+        if (num && name.startsWith(num)) {
+            fullTitle = name.trim();
+        }
+
         return {
           index,
-          title: `${num} ${name}`.trim(),
+          title: fullTitle,
         };
       });
     });
@@ -80,7 +86,14 @@ export class ScraperService {
 
     for (let i = 0; i < chapters.length; i++) {
       const chapter = chapters[i];
-      const chapterFolderName = sanitizeFilename(chapter.title);
+      const chapterPrefix = (i + 1).toString().padStart(2, '0');
+      
+      let cleanChapterTitle = chapter.title;
+      if (!/^\d{2}\s/.test(cleanChapterTitle)) {
+          cleanChapterTitle = `${chapterPrefix} - ${cleanChapterTitle}`;
+      }
+
+      const chapterFolderName = sanitizeFilename(cleanChapterTitle);
       const chapterPath = path.join(bookPath, chapterFolderName);
       ensureDirectoryExists(chapterPath);
 
@@ -108,14 +121,23 @@ export class ScraperService {
         }
         if (!menuUl) return [];
         const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
-        return articleEls.map((el, artIndex) => ({
-          artIndex,
-          title: el.innerText.trim()
-        }));
+        return articleEls.map((el, artIndex) => {
+          const num = el.querySelector('i')?.innerText.trim() || "";
+          const name = el.querySelector('strong')?.innerText.trim() || el.innerText.trim();
+          
+          let title = name;
+          if (num && !name.startsWith(num)) {
+            title = `${num} - ${name}`;
+          }
+          return {
+            artIndex,
+            title
+          };
+        });
       }, i);
 
       for (let j = 0; j < articles.length; j++) {
-        await this.processArticle(i, j, articles[j], chapterPath, "nested");
+        await this.processArticle(i, j, articles[j], chapterPath, "nested", j + 1);
       }
     }
   }
@@ -123,22 +145,37 @@ export class ScraperService {
   private async processFlatSidebar(bookPath: string): Promise<void> {
     const articles = await this.page.evaluate(() => {
       const articleEls = Array.from(document.querySelectorAll('li[role="menuitem"]'));
-      return articleEls.map((el, artIndex) => ({
-        artIndex,
-        title: el.innerText.trim()
-      }));
+      return articleEls.map((el, artIndex) => {
+        const num = el.querySelector('i')?.innerText.trim() || "";
+        const name = el.querySelector('strong')?.innerText.trim() || el.innerText.trim();
+        
+        let title = name;
+        if (num && !name.startsWith(num)) {
+          title = `${num} - ${name}`;
+        }
+        return {
+          artIndex,
+          title
+        };
+      });
     });
 
-    const chapterPath = path.join(bookPath, "Contents");
-    ensureDirectoryExists(chapterPath);
+    console.log(`Found ${articles.length} articles.`);
 
     for (let j = 0; j < articles.length; j++) {
-      await this.processArticle(-1, j, articles[j], chapterPath, "flat");
+      await this.processArticle(-1, j, articles[j], bookPath, "flat", j + 1);
     }
   }
 
-  private async processArticle(chapterIndex: number, artIndex: number, articleInfo: any, chapterPath: string, type: "nested" | "flat"): Promise<void> {
-    const filename = sanitizeFilename(articleInfo.title) + ".pdf";
+  private async processArticle(chapterIndex: number, artIndex: number, articleInfo: any, chapterPath: string, type: "nested" | "flat", order: number): Promise<void> {
+    const orderPrefix = order.toString().padStart(2, '0');
+    let articleTitle = articleInfo.title.replace(/\s+/g, " ").trim();
+
+    if (!/^\d{2}\b/.test(articleTitle)) {
+        articleTitle = `${orderPrefix} - ${articleTitle}`;
+    }
+
+    const filename = sanitizeFilename(articleTitle) + ".pdf";
     const outputPath = path.join(chapterPath, filename);
 
     if (fileExists(outputPath)) {

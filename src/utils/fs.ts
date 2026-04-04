@@ -1,7 +1,7 @@
 import * as fs from "fs";
 
 export function sanitizeFilename(name: string): string {
-  return name.replace(/[/\\?%*:|"<>]/g, "-").trim();
+  return name.replace(/[/\\?%*:|"<>]/g, "-").replace(/\s+/g, " ").trim();
 }
 
 export function ensureDirectoryExists(dir: string): void {
