@@ -1,6 +1,6 @@
 import { Page } from "puppeteer";
 import * as path from "path";
-import { OUTPUT_DIR, TARGET_URLS, TIMEOUTS, DELAYS } from "../config/constants";
+import { OUTPUT_DIR, TARGET_URLS, TIMEOUTS, DELAYS, SELECTORS } from "../config/constants";
 import { ensureDirectoryExists, sanitizeFilename, fileExists } from "../utils/fs";
 import { waitForEnter } from "../utils/cli";
 import { PageHelper } from "../core/PageHelper";
@@ -36,12 +36,12 @@ export class ScraperService {
   }
 
   private async processBook(): Promise<void> {
-    await this.page.waitForSelector('.ant-layout-sider-children h2', { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
+    await this.page.waitForSelector(SELECTORS.BOOK_TITLE, { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
 
-    const bookTitle = await this.page.evaluate(() => {
-      const h2 = document.querySelector<HTMLHeadingElement>('.ant-layout-sider-children h2');
-      return h2 ? h2.innerText.trim() : "Untitled Book";
-    });
+    const bookTitle = await this.page.evaluate((titleSelector) => {
+      const h1 = document.querySelector<HTMLHeadingElement>(titleSelector);
+      return h1 ? h1.innerText.trim() : "Untitled Book";
+    }, SELECTORS.BOOK_TITLE);
 
     const bookFolderName = sanitizeFilename(bookTitle);
     const bookPath = path.join(OUTPUT_DIR, bookFolderName);
@@ -49,134 +49,41 @@ export class ScraperService {
 
     console.log(`Book Title: ${bookTitle}`);
 
-    const sidebarType = await this.page.evaluate(() => {
-      const expandables = document.querySelectorAll('div[role="menuitem"][aria-expanded]');
-      return expandables.length > 0 ? "nested" : "flat";
-    });
-
-    console.log(`Sidebar type: ${sidebarType}`);
-
-    if (sidebarType === "nested") {
-      await this.processNestedSidebar(bookPath);
-    } else {
-      await this.processFlatSidebar(bookPath);
-    }
+    await this.processOReillySidebar(bookPath);
   }
 
-  private async processNestedSidebar(bookPath: string): Promise<void> {
-    const chapters = await this.page.evaluate(() => {
-      const chapterEls = Array.from(document.querySelectorAll<HTMLDivElement>('div[role="menuitem"][aria-expanded]'));
-      return chapterEls.map((el, index) => {
-        const num = el.querySelector('i')?.innerText || el.querySelector('span')?.innerText || "";
-        const name = el.querySelector('strong')?.innerText || el.innerText;
-        
-        let fullTitle = `${num} ${name}`.trim();
-        if (num && name.startsWith(num)) {
-            fullTitle = name.trim();
-        }
+  private async processOReillySidebar(bookPath: string): Promise<void> {
+    await this.page.waitForSelector(SELECTORS.NAV_BAR, { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
 
+    const articles = await this.page.evaluate((navBarSelector, navLinkSelector) => {
+      const navBar = document.querySelector(navBarSelector);
+      if (!navBar) return [];
+      const links = Array.from(navBar.querySelectorAll(navLinkSelector));
+      return links.map((link, index) => {
         return {
           index,
-          title: fullTitle,
+          title: (link as HTMLElement).innerText.trim() || `Article ${index + 1}`,
         };
       });
-    });
+    }, SELECTORS.NAV_BAR, SELECTORS.NAV_LINK);
 
-    console.log(`Found ${chapters.length} nested chapters.`);
-
-    for (let i = 0; i < chapters.length; i++) {
-      const chapter = chapters[i];
-      const chapterPrefix = (i + 1).toString().padStart(2, '0');
-      
-      let cleanChapterTitle = chapter.title;
-      if (!/^\d{2}\s/.test(cleanChapterTitle)) {
-          cleanChapterTitle = `${chapterPrefix} - ${cleanChapterTitle}`;
-      }
-
-      const chapterFolderName = sanitizeFilename(cleanChapterTitle);
-      const chapterPath = path.join(bookPath, chapterFolderName);
-      ensureDirectoryExists(chapterPath);
-
-      console.log(`\n--- Chapter ${i + 1}/${chapters.length}: ${chapter.title} ---`);
-
-      const chapterHandles = await this.page.$$('div[role="menuitem"][aria-expanded]');
-      const chapterHandle = chapterHandles[i];
-      if (chapterHandle) {
-        const isExpanded = await this.page.evaluate(el => el.getAttribute('aria-expanded') === 'true', chapterHandle);
-        if (!isExpanded) {
-          await this.page.evaluate(el => el.scrollIntoView({ block: 'center' }), chapterHandle);
-          await chapterHandle.click().catch(() => null);
-          await new Promise(resolve => setTimeout(resolve, DELAYS.CHAPTER_CLICK));
-        }
-      }
-
-      const articles = await this.page.evaluate((chapterIndex) => {
-        const chapterEls = Array.from(document.querySelectorAll<HTMLDivElement>('div[role="menuitem"][aria-expanded]'));
-        const chapterEl = chapterEls[chapterIndex];
-        let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
-        if (!menuUl) {
-           let next = chapterEl?.parentElement?.nextElementSibling;
-           while (next && next.tagName !== 'UL') next = next.nextElementSibling;
-           if (next?.getAttribute('role') === 'menu') menuUl = next;
-        }
-        if (!menuUl) return [];
-        const articleEls = Array.from(menuUl.querySelectorAll<HTMLLIElement>('li[role="menuitem"]'));
-        return articleEls.map((el, artIndex) => {
-          const num = el.querySelector('i')?.innerText.trim() || "";
-          const name = el.querySelector('strong')?.innerText.trim() || el.innerText.trim();
-          
-          let title = name;
-          if (num && !name.startsWith(num)) {
-            title = `${num} - ${name}`;
-          }
-          return {
-            artIndex,
-            title
-          };
-        });
-      }, i);
-
-      for (let j = 0; j < articles.length; j++) {
-        await this.processArticle(i, j, articles[j], chapterPath, "nested", j + 1);
-      }
-    }
-  }
-
-  private async processFlatSidebar(bookPath: string): Promise<void> {
-    const articles = await this.page.evaluate(() => {
-      const articleEls = Array.from(document.querySelectorAll<HTMLLIElement>('li[role="menuitem"]'));
-      return articleEls.map((el, artIndex) => {
-        const num = el.querySelector('i')?.innerText.trim() || "";
-        const name = el.querySelector('strong')?.innerText.trim() || el.innerText.trim();
-        
-        let title = name;
-        if (num && !name.startsWith(num)) {
-          title = `${num} - ${name}`;
-        }
-        return {
-          artIndex,
-          title
-        };
-      });
-    });
-
-    console.log(`Found ${articles.length} articles.`);
+    console.log(`Found ${articles.length} articles in sidebar.`);
 
     for (let j = 0; j < articles.length; j++) {
-      await this.processArticle(-1, j, articles[j], bookPath, "flat", j + 1);
+      await this.processArticle(j, articles[j], bookPath, j + 1);
     }
   }
 
-  private async processArticle(chapterIndex: number, artIndex: number, articleInfo: any, chapterPath: string, type: "nested" | "flat", order: number): Promise<void> {
-    const orderPrefix = order.toString().padStart(2, '0');
+  private async processArticle(artIndex: number, articleInfo: any, bookPath: string, order: number): Promise<void> {
+    const orderPrefix = order.toString().padStart(3, '0');
     let articleTitle = articleInfo.title.replace(/\s+/g, " ").trim();
 
-    if (!/^\d{2}\b/.test(articleTitle)) {
+    if (!/^\d{3}\b/.test(articleTitle)) {
         articleTitle = `${orderPrefix} - ${articleTitle}`;
     }
 
     const filename = sanitizeFilename(articleTitle) + ".pdf";
-    const outputPath = path.join(chapterPath, filename);
+    const outputPath = path.join(bookPath, filename);
 
     if (fileExists(outputPath)) {
       console.log(`  Skipping (exists): ${articleInfo.title}`);
@@ -185,7 +92,6 @@ export class ScraperService {
 
     console.log(`  Processing article ${artIndex + 1}: ${articleInfo.title}...`);
     
-    // Check if page is closed
     if (this.page.isClosed()) {
         console.error("  Error: Page is closed. Aborting article.");
         return;
@@ -193,46 +99,31 @@ export class ScraperService {
 
     const oldUrl = this.page.url();
 
-    await new Promise(resolve => setTimeout(resolve, DELAYS.STABILITY)); // Delay for stability
+    await new Promise(resolve => setTimeout(resolve, DELAYS.STABILITY));
 
     try {
-        await this.page.evaluate((cIdx, aIdx, sidebarType) => {
-            let artEl: HTMLElement | null = null;
-            if (sidebarType === "nested") {
-                const chapterEls = Array.from(document.querySelectorAll('div[role="menuitem"][aria-expanded]'));
-                const chapterEl = chapterEls[cIdx];
-                let menuUl = chapterEl?.parentElement?.querySelector('ul[role="menu"]');
-                if (!menuUl) {
-                    let next = chapterEl?.parentElement?.nextElementSibling;
-                    while (next && next.tagName !== 'UL') next = next.nextElementSibling;
-                    if (next?.getAttribute('role') === 'menu') menuUl = next;
-                }
-                if (menuUl) {
-                    const articleEls = Array.from(menuUl.querySelectorAll('li[role="menuitem"]'));
-                    artEl = articleEls[aIdx] as HTMLElement;
-                }
+        await this.page.evaluate((navBarSelector, navLinkSelector, aIdx) => {
+            const navBar = document.querySelector(navBarSelector);
+            if (!navBar) throw new Error("Nav bar not found");
+            const links = Array.from(navBar.querySelectorAll(navLinkSelector));
+            const link = links[aIdx] as HTMLElement;
+            if (link) {
+                link.scrollIntoView({ block: 'center' });
+                link.click();
             } else {
-                const articleEls = Array.from(document.querySelectorAll('li[role="menuitem"]'));
-                artEl = articleEls[aIdx] as HTMLElement;
+                throw new Error("Article link not found");
             }
-
-            if (artEl) {
-                artEl.scrollIntoView({ block: 'center' });
-                artEl.click();
-            } else {
-                throw new Error("Article element not found");
-            }
-        }, chapterIndex, artIndex, type);
+        }, SELECTORS.NAV_BAR, SELECTORS.NAV_LINK, artIndex);
 
         try {
             await this.page.waitForFunction((old) => window.location.href !== old, { timeout: TIMEOUTS.URL_CHANGE }, oldUrl);
         } catch (e) {
-            // Might already be on the correct page or it's slow
+            // Might be a slow change or same URL with hash change
         }
 
-        await this.page.waitForSelector("article", { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
+        await this.page.waitForSelector(SELECTORS.CONTENT, { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
 
-        await this.pageHelper.selectJavaScriptTabs();
+        // await this.pageHelper.selectJavaScriptTabs(); // Not needed for O'Reilly
         await this.pageHelper.fullPageScroll();
         await this.pageHelper.waitForImages();
 

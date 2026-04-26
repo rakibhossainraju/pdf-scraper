@@ -1,10 +1,12 @@
 import { Page } from "puppeteer";
-import { ISOLATION_CSS, LAYOUT, TIMEOUTS, DELAYS } from "../config/constants";
+import { ISOLATION_CSS, LAYOUT, TIMEOUTS, DELAYS, SELECTORS } from "../config/constants";
 
 export class PageHelper {
   constructor(private page: Page) {}
 
   async selectJavaScriptTabs(): Promise<void> {
+    // This was ByteByteGo specific, might not be needed for O'Reilly
+    // Keeping it but it will likely do nothing
     await this.page.evaluate(() => {
       const jsTabs = Array.from(document.querySelectorAll(".ant-tabs div.ant-tabs-tab[data-node-key='1']"));
       jsTabs.forEach(tab => (tab as HTMLElement).click());
@@ -52,7 +54,7 @@ export class PageHelper {
   }
 
   async applyIsolationStyle(): Promise<void> {
-    await this.page.evaluate((css, articleWidth) => {
+    await this.page.evaluate((css, articleWidth, contentSelector) => {
       const existing = document.getElementById("__pdf-isolation-style__");
       if (existing) existing.remove();
       const style = document.createElement("style");
@@ -60,32 +62,32 @@ export class PageHelper {
       style.textContent = css;
       document.head.appendChild(style);
       
-      const article = document.querySelector('article');
-      if (article) {
-        article.style.width = `${articleWidth}px`;
-        article.style.minWidth = `${articleWidth}px`;
-        article.style.position = 'absolute';
-        article.style.left = '0';
-        article.style.top = '0';
-        article.style.overflow = 'visible';
+      const content = document.querySelector(contentSelector) as HTMLElement;
+      if (content) {
+        content.style.width = `${articleWidth}px`;
+        content.style.minWidth = `${articleWidth}px`;
+        content.style.position = 'absolute';
+        content.style.left = '0';
+        content.style.top = '0';
+        content.style.overflow = 'visible';
       }
-    }, ISOLATION_CSS, LAYOUT.ARTICLE_WIDTH);
+    }, ISOLATION_CSS, LAYOUT.ARTICLE_WIDTH, SELECTORS.CONTENT);
   }
 
   async removeIsolationStyle(): Promise<void> {
-    await this.page.evaluate(() => {
+    await this.page.evaluate((contentSelector) => {
       const style = document.getElementById("__pdf-isolation-style__");
       if (style) style.remove();
-      const article = document.querySelector('article');
-      if (article) {
-        article.style.width = '';
-        article.style.minWidth = '';
-        article.style.position = '';
-        article.style.left = '';
-        article.style.top = '';
-        article.style.overflow = '';
+      const content = document.querySelector(contentSelector) as HTMLElement;
+      if (content) {
+        content.style.width = '';
+        content.style.minWidth = '';
+        content.style.position = '';
+        content.style.left = '';
+        content.style.top = '';
+        content.style.overflow = '';
       }
-    }).catch(() => null);
+    }, SELECTORS.CONTENT).catch(() => null);
   }
 
   async generatePdf(outputPath: string): Promise<void> {
