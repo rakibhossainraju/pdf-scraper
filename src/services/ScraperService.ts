@@ -16,9 +16,11 @@ export class ScraperService {
     ensureDirectoryExists(OUTPUT_DIR);
 
     for (let i = 0; i < TARGET_URLS.length; i++) {
-      const url = TARGET_URLS[i];
+      const bookInfo = TARGET_URLS[i];
+      const { name, url } = bookInfo;
+
       console.log(`\n============================================================`);
-      console.log(`Processing Book ${i + 1}/${TARGET_URLS.length}: ${url}`);
+      console.log(`Processing Book ${i + 1}/${TARGET_URLS.length}: ${name}`);
       console.log(`============================================================`);
 
       await this.page.goto(url, { waitUntil: "networkidle2", timeout: TIMEOUTS.GOTO });
@@ -31,14 +33,12 @@ export class ScraperService {
         await new Promise(resolve => setTimeout(resolve, DELAYS.INITIAL));
       }
 
-      await this.processBook();
+      await this.processBook(name);
     }
   }
 
-  private async processBook(): Promise<void> {
-    await this.page.waitForSelector(SELECTORS.BOOK_TITLE, { timeout: TIMEOUTS.SELECTOR }).catch(() => null);
-
-    const bookTitle = await this.page.evaluate((titleSelector) => {
+  private async processBook(providedTitle: string): Promise<void> {
+    const bookTitle = providedTitle || await this.page.evaluate((titleSelector) => {
       const h1 = document.querySelector<HTMLHeadingElement>(titleSelector);
       return h1 ? h1.innerText.trim() : "Untitled Book";
     }, SELECTORS.BOOK_TITLE);

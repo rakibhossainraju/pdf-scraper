@@ -4,6 +4,13 @@ import { ScraperService } from "./services/ScraperService";
 async function main() {
   const browserManager = new BrowserManager();
   
+  // Handle cleanup on interrupt
+  process.on("SIGINT", async () => {
+    console.log("\nReceived SIGINT. Cleaning up...");
+    await browserManager.close();
+    process.exit(0);
+  });
+
   try {
     await browserManager.launch();
     const page = await browserManager.createPage();

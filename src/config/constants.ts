@@ -2,13 +2,28 @@ import * as path from "path";
 import process from "process";
 
 export const TARGET_URLS = [
-  "https://learning.oreilly.com/library/view/micro-frontends-in/9781617296871/OEBPS/Text/titlepage.xhtml"
+  {
+    name: "Domain-Driven Design Distilled",
+    url: "https://learning.oreilly.com/library/view/domain-driven-design-distilled/9780134434964/pref00.html",
+  },
+  {
+    name: "Implementing Domain-Driven Design",
+    url: "https://learning.oreilly.com/library/view/implementing-domain-driven-design/9780133039900/title.html",
+  },
+  {
+    name: "What Is Domain-Driven Design?",
+    url: "https://learning.oreilly.com/library/view/what-is-domain-driven/9781492057802/preface01.html"
+  },
+  {
+    name: "Domain Modeling Made Functional",
+    url: "https://learning.oreilly.com/library/view/domain-modeling-made/9781680505481/f_0004.xhtml"
+  }
 ];
 
 export const OUTPUT_DIR = "./pdfs";
 
-export const CHROME_EXECUTABLE = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
-export const USER_DATA_DIR = path.join(process.cwd(), ".chrome-profile");
+export const CHROME_EXECUTABLE = process.env.CHROME_PATH || "/usr/bin/google-chrome";
+export const USER_DATA_DIR = "./.chrome-profile";
 
 export const BROWSER_OPTIONS = {
   headless: false,
@@ -24,7 +39,7 @@ export const BROWSER_OPTIONS = {
     "--window-position=0,0",
     "--ignore-certificate-errors",
     "--ignore-certificate-errors-spki-list",
-    "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.7727.116 Safari/537.36"
+    "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
   ],
 };
 
