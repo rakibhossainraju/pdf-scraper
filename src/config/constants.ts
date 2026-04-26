@@ -2,19 +2,13 @@ import * as path from "path";
 import process from "process";
 
 export const TARGET_URLS = [
-  "https://bytebytego.com/courses/tech-resume/p0-c2-introduction",
-  "https://bytebytego.com/courses/coding-patterns/two-pointers/introduction-to-two-pointers",
-  "https://bytebytego.com/courses/system-design-interview/scale-from-zero-to-millions-of-users",
-  "https://bytebytego.com/courses/object-oriented-design-interview/what-is-an-object-oriented-design-interview",
-  "https://bytebytego.com/courses/machine-learning-system-design-interview/visual-search-system",
-  "https://bytebytego.com/courses/mobile-system-design-interview/introduction",
-  "https://bytebytego.com/courses/genai-system-design-interview/introduction-and-overview"
+  "https://learning.oreilly.com/library/view/micro-frontends-in/9781617296871/OEBPS/Text/titlepage.xhtml"
 ];
 
 export const OUTPUT_DIR = "./pdfs";
 
 export const CHROME_EXECUTABLE = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
-export const USER_DATA_DIR = process.env.CHROME_USER_DATA_DIR ?? path.join(process.cwd(), ".chrome-profile");
+export const USER_DATA_DIR = path.join(process.cwd(), ".chrome-profile");
 
 export const BROWSER_OPTIONS = {
   headless: false,
@@ -26,6 +20,11 @@ export const BROWSER_OPTIONS = {
     "--disable-setuid-sandbox",
     "--disable-blink-features=AutomationControlled",
     "--start-maximized",
+    "--disable-infobars",
+    "--window-position=0,0",
+    "--ignore-certificate-errors",
+    "--ignore-certificate-errors-spki-list",
+    "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.7727.116 Safari/537.36"
   ],
 };
 
@@ -57,19 +56,22 @@ export const LAYOUT = {
   SCROLL_SAFETY_CAP: 50000,
 };
 
+export const SELECTORS = {
+  BOOK_TITLE: "h1.orm-Title-root", // Guessed O'Reilly book title selector
+  NAV_BAR: "aside section div[tabindex='-1']>:last-child>:first-child",
+  NAV_LINK: "a.orm-Link-root",
+  CONTENT: "article section[data-testid='contentViewer']",
+};
+
 export const ISOLATION_CSS = `
   body * { visibility: hidden !important; }
-  article, article * { visibility: visible !important; }
-  article { 
+  ${SELECTORS.CONTENT}, ${SELECTORS.CONTENT} * { visibility: visible !important; }
+  ${SELECTORS.CONTENT} { 
     position: absolute !important; 
     top: 0 !important; 
     left: 0 !important; 
     width: ${LAYOUT.ARTICLE_WIDTH}px !important; 
     display: block !important;
     background: white !important;
-  }
-  [class*="style_tryBanner"],
-  [class*="style_markCompleteWrap"] { 
-    display: none !important;
   }
 `;
